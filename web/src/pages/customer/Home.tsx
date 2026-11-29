@@ -11,15 +11,16 @@ import { cx, inr, minutesUntil, sentimentWord, STATUS_LABEL } from '@/lib/format
 import type { MenuItem } from '@/lib/types';
 
 export default function Home() {
-  const { info, status, menu, orders, slug, token } = useApp();
+  const { info, status, menu, orders, slug, token, session } = useApp();
   const nav = useNavigate();
   const [interestCounts, setInterestCounts] = useState<Record<string, number> | null>(null);
+  const [matches, setMatches] = useState<{ alias: string; shared: string[] }[]>([]);
   const [ask, setAsk] = useState('');
 
   useEffect(() => {
     if (!token) return;
-    api<{ interestCounts: Record<string, number> }>(`/cafes/${slug}/connect`, { token }).then((r) => setInterestCounts(r.interestCounts)).catch(() => setInterestCounts({}));
-  }, [slug, token]);
+    api<{ interestCounts: Record<string, number>; people: { alias: string; shared: string[] }[] }>(`/cafes/${slug}/connect`, { token }).then((r) => { setInterestCounts(r.interestCounts); setMatches(r.people.filter((p) => p.shared.length > 0)); }).catch(() => setInterestCounts({}));
+  }, [slug, token, session?.discoverable]);
 
   if (!info) return null;
   const byId = (id: string) => menu?.items.find((m) => m.id === id);
@@ -136,9 +137,24 @@ export default function Home() {
           <div className="relative grid grid-cols-1 gap-6 md:grid-cols-[1.2fr_1fr] md:items-center">
             <div>
               <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-latte">Connect · always optional</div>
-              <h3 className="mt-2 text-[28px] leading-tight md:text-[34px]">Discover people, not just coffee.</h3>
-              <p className="mt-3 max-w-md text-[14.5px] leading-relaxed text-latte">{status?.guestsDiscovering ?? 0} guests here have opted in to meet others who share their interests. Anonymous until you both say hello — no tables, no names, no pressure.</p>
-              <LinkButton to="/connect" variant="secondary" className="mt-6">See shared interests <Users className="h-4 w-4" /></LinkButton>
+              {session?.discoverable ? (
+                <>
+                  <h3 className="mt-2 text-[28px] leading-tight md:text-[34px]">{matches.length ? `${matches.length} ${matches.length === 1 ? 'person here shares' : 'people here share'} your interests.` : 'You’re discoverable.'}</h3>
+                  <p className="mt-3 max-w-md text-[14.5px] leading-relaxed text-latte">
+                    {matches.length
+                      ? `Like ${matches.slice(0, 2).map((m) => `${m.alias} (${m.shared.join(' & ').toLowerCase()})`).join(' and ')}. Send a wave when you’re ready — nothing happens unless they wave back.`
+                      : 'We’ll let you know when someone with shared interests arrives.'}
+                  </p>
+                  <div className="mt-4 flex flex-wrap gap-1.5">{session.interests.map((i) => <span key={i} className="rounded-full bg-white/10 px-3 py-1 text-[12.5px] text-cream">You · {i}</span>)}</div>
+                  <LinkButton to="/connect" variant="secondary" className="mt-6">See who’s here <Users className="h-4 w-4" /></LinkButton>
+                </>
+              ) : (
+                <>
+                  <h3 className="mt-2 text-[28px] leading-tight md:text-[34px]">Discover people, not just coffee.</h3>
+                  <p className="mt-3 max-w-md text-[14.5px] leading-relaxed text-latte">{status?.guestsDiscovering ?? 0} guests here have opted in to meet others who share their interests. Anonymous until you both say hello — no tables, no names, no pressure.</p>
+                  <LinkButton to="/connect" variant="secondary" className="mt-6">Pick your interests <Users className="h-4 w-4" /></LinkButton>
+                </>
+              )}
             </div>
             <div className="flex flex-wrap gap-2">
               {interestCounts == null ? <Skeleton className="h-24 w-full bg-white/10" /> : topInterests.length ? topInterests.map(([name, n], i) => (

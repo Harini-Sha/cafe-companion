@@ -7,6 +7,7 @@ import { activeOrder, useApp } from '@/state/app';
 import { cx, minutesUntil, STATUS_LABEL } from '@/lib/format';
 import { Button, Skeleton } from '@/components/ui';
 import { AccountSheet } from '@/pages/customer/Account';
+import { WelcomeStep } from '@/components/ConnectOptIn';
 
 const NAV = [
   { to: '/', label: 'Home', icon: Home, end: true },
@@ -128,6 +129,7 @@ export default function CustomerLayout() {
         </div>
       </nav>
       <AccountSheet open={account} onClose={() => setAccount(false)} />
+      <WelcomeStep />
     </div>
   );
 }
