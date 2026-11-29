@@ -1,12 +1,12 @@
 import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
-import { AnimatePresence, motion, useMotionValueEvent, useScroll, useSpring } from 'framer-motion';
+import { AnimatePresence, motion, useMotionValueEvent, useScroll } from 'framer-motion';
 import { ArrowRight, MapPin } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { CssCup } from '@/components/three/Hero3D';
 import { useApp } from '@/state/app';
 import { cx } from '@/lib/format';
 
-const StoryScene = lazy(() => import('@/components/three/StoryScene'));
+const BrewScene = lazy(() => import('@/components/three/BrewScene'));
 
 class Boundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -24,13 +24,14 @@ export function StoryHero() {
   const { info, status, session } = useApp();
   const ref = useRef<HTMLDivElement>(null);
   const { scrollYProgress } = useScroll({ target: ref, offset: ['start start', 'end end'] });
-  const progress = useSpring(scrollYProgress, { stiffness: 120, damping: 24, mass: 0.4 });
   const [scene, setScene] = useState(0);
-  const [gl, setGl] = useState(false);
+  // 'anim' = live scene, 'still' = one composed frame (phones, reduced motion), 'none' = no WebGL.
+  const [mode, setMode] = useState<'pending' | 'anim' | 'still' | 'none'>('pending');
   useMotionValueEvent(scrollYProgress, 'change', (p) => setScene(p < 0.33 ? 0 : p < 0.7 ? 1 : 2));
   useEffect(() => {
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const go = () => setGl(!reduce && canWebGL());
+    const small = window.matchMedia('(max-width: 767px)').matches;
+    const go = () => setMode(!canWebGL() ? 'none' : reduce || small ? 'still' : 'anim');
     const w = window as Window & { requestIdleCallback?: (cb: () => void) => number };
     if (w.requestIdleCallback) w.requestIdleCallback(go); else setTimeout(go, 150);
   }, []);
@@ -38,7 +39,7 @@ export function StoryHero() {
   const name = info?.cafe.name.replace(/\s*\(.*\)$/, '') ?? 'your café';
   const scenes = [
     { word: 'Brew', kicker: `Welcome to ${name}`, title: 'Know it before you order it', body: `Every drink and dish explained in plain words — taste, texture, sweetness and what’s inside.`, cta: { to: '/menu', label: 'Explore the menu' } },
-    { word: 'Pour', kicker: status ? `About ${status.waitMinutes} min right now` : 'Order from your table', title: 'Order without the queue', body: `Tap to order${session?.tableLabel ? ` to table ${session.tableLabel}` : ''} and watch it brew, live. Tap the cup to pour.`, cta: { to: '/menu', label: 'Start an order' } },
+    { word: 'Pour', kicker: status ? `About ${status.waitMinutes} min right now` : 'Order from your table', title: 'Order without the queue', body: `Tap to order${session?.tableLabel ? ` to table ${session.tableLabel}` : ''} and watch it brew, live.`, cta: { to: '/menu', label: 'Start an order' } },
     { word: 'Stay', kicker: status ? `${status.guestsDiscovering} people open to meeting` : 'Make the wait worth it', title: 'Make the wait worth it', body: 'Find people who share your interests, play a quick coffee quiz, and tell us how the room feels.', cta: { to: '/connect', label: 'Meet people here' } },
   ];
   const s = scenes[scene];
@@ -52,9 +53,9 @@ export function StoryHero() {
     <section ref={ref} className="relative ml-[calc(50%-50vw)] h-[300vh] w-screen" aria-label="Welcome">
       <div className="sticky top-0 h-[100svh] overflow-hidden">
         {/* Oversized word */}
-        <div className="pointer-events-none absolute inset-x-0 top-[13%] flex justify-center md:top-[16%]" aria-hidden>
+        <div className="pointer-events-none absolute inset-x-0 top-[13%] flex justify-center [--hero-word:clamp(110px,25vw,360px)] md:right-auto md:top-[17%] md:justify-start md:pl-10 md:[--hero-word:clamp(96px,12vw,220px)]" aria-hidden>
           <AnimatePresence mode="popLayout" initial={false}>
-            <motion.div key={s.word} className="flex select-none font-display font-black leading-[0.8] tracking-[-0.06em] text-espresso" style={{ fontSize: 'clamp(110px, 25vw, 360px)', fontVariationSettings: '"SOFT" 30, "WONK" 0' }}>
+            <motion.div key={s.word} className="flex select-none font-display font-black leading-[0.8] tracking-[-0.06em] text-espresso" style={{ fontSize: 'var(--hero-word)', fontVariationSettings: '"SOFT" 30, "WONK" 0' }}>
               {s.word.split('').map((ch, i) => (
                 <span key={i} className="-mx-[0.1em] inline-block overflow-hidden px-[0.1em] pb-[0.06em]">
                   <motion.span className="inline-block" initial={{ y: '105%' }} animate={{ y: '0%' }} exit={{ y: '-105%' }} transition={{ duration: 0.7, delay: i * 0.05, ease: [0.22, 1, 0.36, 1] }}>{ch}</motion.span>
@@ -64,13 +65,13 @@ export function StoryHero() {
           </AnimatePresence>
         </div>
 
-        {/* 3D object */}
-        <div className="absolute inset-0 z-10">
-          {gl ? (
+        {/* 3D coffee-making scene — right side on desktop, between word and copy on phones */}
+        <div className="absolute inset-x-0 top-[22%] z-10 h-[36%] md:inset-y-0 md:left-[42%] md:right-0 md:top-0 md:h-full">
+          {mode === 'pending' ? null : mode !== 'none' ? (
             <Boundary fallback={<div className="grid h-full place-items-center"><div className="w-64"><CssCup /></div></div>}>
               <Suspense fallback={<div className="grid h-full place-items-center"><div className="w-64 md:translate-x-[18%]"><CssCup /></div></div>}>
                 <motion.div className="h-full w-full" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 1 }}>
-                  <StoryScene progress={progress} />
+                  <BrewScene still={mode === 'still'} />
                 </motion.div>
               </Suspense>
             </Boundary>
