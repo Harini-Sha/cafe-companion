@@ -1,0 +1,72 @@
+# Cloud Build CI/CD: build → push to Artifact Registry → migrate → deploy to Cloud Run.
+# Trigger on pushes to main. Substitutions can be overridden per trigger.
+substitutions:
+  _REGION: asia-south1
+  _REPO: cafe-companion
+  _SERVICE: cafe-companion
+  _SQL_INSTANCE: cafe-companion-db # Cloud SQL instance name
+  _RUNTIME_SA: cafe-companion-run   # service account (name only)
+
+options:
+  logging: CLOUD_LOGGING_ONLY
+
+steps:
+  - id: build
+    name: gcr.io/cloud-builders/docker
+    args: ['build', '-t', '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/app:$SHORT_SHA', '-t', '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/app:latest', '.']
+
+  - id: build-migrator
+    name: gcr.io/cloud-builders/docker
+    args: ['build', '--target', 'build', '-t', '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/migrate:$SHORT_SHA', '.']
+
+  - id: push
+    name: gcr.io/cloud-builders/docker
+    args: ['push', '--all-tags', '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/app']
+
+  - id: push-migrator
+    name: gcr.io/cloud-builders/docker
+    args: ['push', '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/migrate:$SHORT_SHA']
+
+  # Run Prisma migrations as a Cloud Run job connected to Cloud SQL.
+  - id: migrate
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        gcloud run jobs deploy ${_SERVICE}-migrate \
+          --region=${_REGION} \
+          --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/migrate:$SHORT_SHA \
+          --command=npx --args=--workspace,server,prisma,migrate,deploy \
+          --set-cloudsql-instances=$PROJECT_ID:${_REGION}:${_SQL_INSTANCE} \
+          --set-secrets=DATABASE_URL=database-url:latest \
+          --service-account=${_RUNTIME_SA}@$PROJECT_ID.iam.gserviceaccount.com \
+          --execute-now --wait
+
+  - id: deploy
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - ${_SERVICE}
+      - --region=${_REGION}
+      - --image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/app:$SHORT_SHA
+      - --service-account=${_RUNTIME_SA}@$PROJECT_ID.iam.gserviceaccount.com
+      - --add-cloudsql-instances=$PROJECT_ID:${_REGION}:${_SQL_INSTANCE}
+      - --set-secrets=JWT_SECRET=jwt-secret:latest,GEMINI_API_KEY=gemini-api-key:latest,DATABASE_URL=database-url:latest
+      # Until the Prisma store lands (stage 6) the API keeps state in memory, so run
+      # one instance with the demo simulation on. Afterwards: DEMO_SIMULATION=false, max-instances>1.
+      - --set-env-vars=NODE_ENV=production,GEMINI_MODEL=gemini-2.5-flash,DEMO_SIMULATION=true
+      - --allow-unauthenticated
+      - --port=8080
+      - --cpu=1
+      - --memory=512Mi
+      - --min-instances=1     # keeps WebSockets warm; raise max for traffic
+      - --max-instances=1
+      - --timeout=3600        # long-lived WebSocket connections
+      - --session-affinity
+
+images:
+  - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/app:$SHORT_SHA
+  - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPO}/app:latest

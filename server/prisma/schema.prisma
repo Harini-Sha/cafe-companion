@@ -1,0 +1,351 @@
+// Café Companion — relational schema (PostgreSQL / Cloud SQL).
+//
+// Tenant isolation: every tenant-owned table carries `cafeId`, every query is
+// scoped by it, and child rows reference their parent with a composite
+// (cafeId, id) key where cross-tenant mix-ups would be harmful. See
+// migrations/0001_init for the row-level-security policies that back this up.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum StaffRole {
+  staff
+  admin
+}
+
+enum OrderMode {
+  dine_in
+  takeaway
+}
+
+enum OrderStatus {
+  placed
+  accepted
+  preparing
+  ready
+  completed
+  cancelled
+}
+
+enum PaymentMethod {
+  pay_at_counter
+  upi_demo
+  card_demo
+}
+
+enum PaymentStatus {
+  pending
+  paid
+  refunded
+}
+
+enum Temperature {
+  hot
+  cold
+  room
+}
+
+enum Caffeine {
+  none
+  low
+  medium
+  high
+}
+
+enum FeedbackTopic {
+  atmosphere
+  music
+  waiting
+  service
+  crowd
+  food
+}
+
+enum ConnectionStatus {
+  pending
+  accepted
+  declined
+  cancelled
+}
+
+model Cafe {
+  id              String   @id @default(cuid())
+  slug            String   @unique
+  name            String
+  tagline         String   @default("")
+  location        String
+  openHours       String
+  timezone        String   @default("Asia/Kolkata")
+  currency        String   @default("INR")
+  baristasOnShift Int      @default(2)
+  nowPlaying      String   @default("")
+  createdAt       DateTime @default(now())
+
+  tables         CafeTable[]
+  categories     MenuCategory[]
+  items          MenuItem[]
+  orders         Order[]
+  sessions       CafeSession[]
+  feedback       Feedback[]
+  staff          StaffMember[]
+  summaries      SentimentSummary[]
+  connections    ConnectionRequest[]
+  interestMatches InterestMatch[]
+}
+
+model User {
+  id           String        @id @default(cuid())
+  email        String        @unique
+  name         String
+  passwordHash String
+  createdAt    DateTime      @default(now())
+  sessions     CafeSession[]
+  orders       Order[]
+}
+
+model StaffMember {
+  id           String    @id @default(cuid())
+  cafeId       String
+  name         String
+  email        String    @unique
+  passwordHash String
+  role         StaffRole @default(staff)
+  active       Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  cafe         Cafe      @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+
+  @@index([cafeId])
+}
+
+model CafeTable {
+  id     String @id @default(cuid())
+  cafeId String
+  label  String
+  seats  Int
+  zone   String
+  cafe   Cafe   @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+
+  @@unique([cafeId, label])
+}
+
+model MenuCategory {
+  id     String     @id @default(cuid())
+  cafeId String
+  slug   String
+  name   String
+  blurb  String     @default("")
+  sort   Int        @default(0)
+  cafe   Cafe       @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  items  MenuItem[]
+
+  @@unique([cafeId, slug])
+  @@unique([cafeId, id])
+}
+
+model MenuItem {
+  id             String      @id @default(cuid())
+  cafeId         String
+  categoryId     String
+  name           String
+  price          Int // minor units are not needed for INR menus; whole rupees
+  tagline        String      @default("")
+  description    String      @default("")
+  familiarAs     String?
+  ingredients    String[]
+  removable      String[]
+  tasteNotes     String[]
+  sweetness      Int         @default(0) // 0–5
+  bitterness     Int         @default(0) // 0–5
+  spice          Int? // 0–5, null when not applicable
+  texture        String      @default("")
+  temperature    Temperature @default(hot)
+  caffeine       Caffeine    @default(none)
+  vegetarian     Boolean     @default(true)
+  vegan          Boolean     @default(false)
+  glutenFree     Boolean     @default(false)
+  dairyFree      Boolean     @default(false)
+  allergens      String[]
+  prepMinutes    Int         @default(5)
+  calories       Int?
+  sizes          Json        @default("[]") // [{label, priceDelta}]
+  customizations Json        @default("[]") // [{id, label, type, options:[{label, priceDelta}]}]
+  art            Json // {kind, color, accent}
+  imageUrl       String? // Cloud Storage URL in production
+  available      Boolean     @default(true)
+  featured       Boolean     @default(false)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  cafe       Cafe         @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  category   MenuCategory @relation(fields: [cafeId, categoryId], references: [cafeId, id])
+  orderItems OrderItem[]
+
+  @@unique([cafeId, id])
+  @@index([cafeId, categoryId])
+}
+
+model CafeSession {
+  id           String    @id @default(cuid())
+  cafeId       String
+  userId       String?
+  tableLabel   String?
+  mode         OrderMode @default(dine_in)
+  alias        String // anonymous Connect alias
+  discoverable Boolean   @default(false)
+  vibe         String?
+  createdAt    DateTime  @default(now())
+  lastSeenAt   DateTime  @default(now())
+  endedAt      DateTime?
+
+  cafe      Cafe               @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  user      User?              @relation(fields: [userId], references: [id], onDelete: SetNull)
+  interests CustomerInterest[]
+  orders    Order[]
+  feedback  Feedback[]
+  sent      ConnectionRequest[] @relation("sent")
+  received  ConnectionRequest[] @relation("received")
+
+  @@unique([cafeId, id])
+  @@index([cafeId, discoverable, lastSeenAt])
+}
+
+model CustomerInterest {
+  sessionId String
+  cafeId    String
+  interest  String
+  session   CafeSession @relation(fields: [cafeId, sessionId], references: [cafeId, id], onDelete: Cascade)
+
+  @@id([sessionId, interest])
+  @@index([cafeId, interest])
+}
+
+/// Materialised shared-interest pairs (recomputed when a guest edits interests).
+model InterestMatch {
+  id        String   @id @default(cuid())
+  cafeId    String
+  sessionA  String
+  sessionB  String
+  shared    String[]
+  score     Int
+  createdAt DateTime @default(now())
+  cafe      Cafe     @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+
+  @@unique([cafeId, sessionA, sessionB])
+}
+
+model ConnectionRequest {
+  id              String           @id @default(cuid())
+  cafeId          String
+  fromSessionId   String
+  toSessionId     String
+  status          ConnectionStatus @default(pending)
+  sharedInterests String[]
+  createdAt       DateTime         @default(now())
+  respondedAt     DateTime?
+
+  cafe Cafe        @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  from CafeSession @relation("sent", fields: [cafeId, fromSessionId], references: [cafeId, id], onDelete: Cascade)
+  to   CafeSession @relation("received", fields: [cafeId, toSessionId], references: [cafeId, id], onDelete: Cascade)
+
+  @@index([cafeId, toSessionId, status])
+}
+
+model Order {
+  id               String      @id @default(cuid())
+  cafeId           String
+  code             String
+  sessionId        String
+  userId           String?
+  mode             OrderMode
+  tableLabel       String?
+  notes            String?
+  status           OrderStatus @default(placed)
+  subtotal         Int
+  tax              Int
+  total            Int
+  createdAt        DateTime    @default(now())
+  acceptedAt       DateTime?
+  preparingAt      DateTime?
+  readyAt          DateTime?
+  completedAt      DateTime?
+  estimatedReadyAt DateTime
+
+  cafe    Cafe        @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  session CafeSession @relation(fields: [cafeId, sessionId], references: [cafeId, id])
+  user    User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+  items   OrderItem[]
+  payment Payment?
+
+  @@unique([cafeId, id])
+  @@index([cafeId, status, createdAt])
+  @@index([cafeId, createdAt])
+}
+
+model OrderItem {
+  id           String   @id @default(cuid())
+  cafeId       String
+  orderId      String
+  menuItemId   String
+  name         String // snapshot at order time
+  size         String?
+  options      String[]
+  removed      String[]
+  instructions String?
+  quantity     Int
+  unitPrice    Int
+  lineTotal    Int
+  prepMinutes  Int
+
+  order    Order    @relation(fields: [cafeId, orderId], references: [cafeId, id], onDelete: Cascade)
+  menuItem MenuItem @relation(fields: [cafeId, menuItemId], references: [cafeId, id])
+
+  @@index([cafeId, menuItemId])
+}
+
+model Payment {
+  id        String        @id @default(cuid())
+  orderId   String        @unique
+  method    PaymentMethod
+  status    PaymentStatus @default(pending)
+  amount    Int
+  provider  String? // e.g. razorpay, stripe — never store card data
+  reference String?
+  createdAt DateTime      @default(now())
+  order     Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}
+
+model Feedback {
+  id        String        @id @default(cuid())
+  cafeId    String
+  sessionId String?
+  topic     FeedbackTopic
+  reaction  Int // 3 great, 2 okay, 1 needs improvement
+  comment   String?
+  createdAt DateTime      @default(now())
+
+  cafe    Cafe         @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  session CafeSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+
+  @@index([cafeId, createdAt])
+  @@index([cafeId, topic, createdAt])
+}
+
+model SentimentSummary {
+  id          String   @id @default(cuid())
+  cafeId      String
+  headline    String
+  summary     String
+  actions     String[]
+  source      String // gemini | demo
+  stats       Json // aggregated inputs used (no PII)
+  generatedAt DateTime @default(now())
+  cafe        Cafe     @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+
+  @@index([cafeId, generatedAt])
+}

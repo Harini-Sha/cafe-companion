@@ -1,0 +1,41 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root { color-scheme: light; }
+  html { -webkit-tap-highlight-color: transparent; }
+  body {
+    @apply bg-warm text-espresso font-sans antialiased;
+    font-feature-settings: 'ss01', 'cv11';
+    background-image:
+      radial-gradient(1200px 600px at 85% -10%, rgba(216, 185, 154, 0.35), transparent 60%),
+      radial-gradient(900px 500px at -10% 30%, rgba(244, 235, 221, 0.9), transparent 60%);
+    background-attachment: fixed;
+    overflow-x: clip; /* full-bleed sections without a horizontal scrollbar; keeps position: sticky working */
+  }
+  h1, h2, h3, .font-display { font-family: Fraunces, Georgia, serif; font-optical-sizing: auto; letter-spacing: -0.02em; }
+  h1 { font-weight: 800; letter-spacing: -0.035em; }
+  h2 { font-weight: 800; letter-spacing: -0.025em; }
+  h3 { font-weight: 600; }
+  ::selection { background: #D8B99A; color: #3B241B; }
+  :focus-visible { outline: 2px solid #B98255; outline-offset: 2px; border-radius: 10px; }
+  input, textarea, select { @apply text-espresso placeholder:text-coffee/50; }
+}
+
+@layer components {
+  .surface { @apply bg-white/70 backdrop-blur-sm rounded-3xl shadow-soft; }
+  .surface-cream { @apply bg-cream/80 rounded-3xl; }
+  .eyebrow { @apply text-[11px] font-semibold uppercase tracking-[0.16em] text-caramel; }
+  .field { @apply w-full rounded-2xl bg-white/80 px-4 py-3 text-[15px] shadow-[inset_0_0_0_1px_rgba(121,84,61,0.14)] outline-none transition focus:shadow-[inset_0_0_0_1.5px_#B98255]; }
+  .no-scrollbar::-webkit-scrollbar { display: none; }
+  .no-scrollbar { scrollbar-width: none; }
+  .grain::after {
+    content: ''; position: absolute; inset: 0; pointer-events: none; border-radius: inherit; opacity: .35; mix-blend-mode: multiply;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 0.23 0 0 0 0 0.14 0 0 0 0 0.1 0 0 0 .08 0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
+}

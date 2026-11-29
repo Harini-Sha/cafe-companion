@@ -1,0 +1,41 @@
+# Local production-like stack: PostgreSQL + migrations + the app container.
+#   cp .env.example .env   (set JWT_SECRET; GEMINI_API_KEY optional)
+#   docker compose up --build
+# App: http://localhost:8080   ·   Staff: http://localhost:8080/admin
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: cafe
+      POSTGRES_PASSWORD: cafe
+      POSTGRES_DB: cafe_companion
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cafe -d cafe_companion"]
+      interval: 3s
+      retries: 20
+
+  migrate:
+    build: { context: ., target: build }
+    command: ["npx", "--workspace", "server", "prisma", "migrate", "deploy"]
+    environment:
+      DATABASE_URL: postgresql://cafe:cafe@db:5432/cafe_companion?schema=public
+    depends_on:
+      db: { condition: service_healthy }
+
+  app:
+    build: .
+    env_file: [.env]
+    environment:
+      NODE_ENV: production
+      PORT: 8080
+      DATABASE_URL: postgresql://cafe:cafe@db:5432/cafe_companion?schema=public
+      CORS_ORIGIN: http://localhost:8080
+    ports: ["8080:8080"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+volumes:
+  pgdata:
