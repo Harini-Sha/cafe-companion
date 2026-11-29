@@ -32,8 +32,9 @@ export function StoryHero() {
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const small = window.matchMedia('(max-width: 767px)').matches;
     const go = () => setMode(!canWebGL() ? 'none' : reduce || small ? 'still' : 'anim');
-    const w = window as Window & { requestIdleCallback?: (cb: () => void) => number };
-    if (w.requestIdleCallback) w.requestIdleCallback(go); else setTimeout(go, 150);
+    const w = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number };
+    // Load when idle, but never later than 1.5s (idle callbacks can starve on busy or background tabs).
+    if (w.requestIdleCallback) w.requestIdleCallback(go, { timeout: 1500 }); else setTimeout(go, 150);
   }, []);
 
   const name = info?.cafe.name.replace(/\s*\(.*\)$/, '') ?? 'your café';
