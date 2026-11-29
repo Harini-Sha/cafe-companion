@@ -1,5 +1,7 @@
 # ☕ Café Companion
 
+**Live demo:** https://cafe-companion-670696562768.asia-south1.run.app · Staff dashboard: [/admin/login](https://cafe-companion-670696562768.asia-south1.run.app/admin/login) (demo accounts and password are shown on the login page)
+
 A smart café experience platform: guests discover the menu in plain language, order without queuing, enjoy the wait, optionally meet people with shared interests, and share how the room feels. Café owners get a live dashboard for orders, menu, sentiment and demand.
 
 | Guest app (mobile-first) | Owner dashboard (desktop-first) |
